@@ -1,0 +1,625 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>FlipDo - 双面日程</title>
+    <!-- 引入 Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Nunito+Sans:wght@300;400;600;700&family=Outfit:wght@300;500;700&display=swap" rel="stylesheet">
+    
+    <style>
+        :root {
+            /* 工作版配色 - 深海蓝 + 电光青 */
+            --work-bg: #0f172a;
+            --work-card: rgba(30, 41, 59, 0.7);
+            --work-accent: #06b6d4;
+            --work-text: #e2e8f0;
+            --work-text-muted: #94a3b8;
+            
+            /* 生活版配色 - 奶油白 + 落日橘 */
+            --life-bg: #fff7ed;
+            --life-card: rgba(255, 255, 255, 0.85);
+            --life-accent: #f97316;
+            --life-text: #431407;
+            --life-text-muted: #9a3412;
+
+            /* 通用变量 */
+            --glass-border: 1px solid rgba(255, 255, 255, 0.1);
+            --shadow-sm: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+            --shadow-lg: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1);
+            --radius: 24px;
+            --transition-flip: 0.6s cubic-bezier(0.4, 0.0, 0.2, 1);
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; outline: none; }
+        
+        body {
+            font-family: 'Nunito Sans', sans-serif;
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            background: var(--work-bg);
+            color: var(--work-text);
+            transition: background 0.8s ease, color 0.8s ease;
+            overflow-x: hidden;
+        }
+
+        /* 动态背景网格 */
+        .bg-mesh {
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background-image: 
+                radial-gradient(at 0% 0%, rgba(6, 182, 212, 0.15) 0px, transparent 50%),
+                radial-gradient(at 100% 0%, rgba(249, 115, 22, 0.1) 0px, transparent 50%),
+                radial-gradient(at 100% 100%, rgba(6, 182, 212, 0.1) 0px, transparent 50%);
+            z-index: -1;
+            transition: opacity 0.8s ease;
+        }
+
+        /* 主容器 */
+        .app-container {
+            display: grid;
+            grid-template-columns: 380px 420px;
+            gap: 40px;
+            padding: 40px;
+            max-width: 1000px;
+            width: 100%;
+            perspective: 1200px; /* 3D 透视 */
+        }
+
+        /* 左侧日历区域 */
+        .calendar-panel {
+            background: var(--work-card);
+            backdrop-filter: blur(12px);
+            border: var(--glass-border);
+            border-radius: var(--radius);
+            padding: 32px;
+            box-shadow: var(--shadow-lg);
+            display: flex;
+            flex-direction: column;
+            transition: background 0.8s ease, border-color 0.8s ease;
+        }
+
+        .calendar-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 32px;
+        }
+
+        .month-year {
+            font-family: 'Outfit', sans-serif;
+            font-size: 28px;
+            font-weight: 700;
+            letter-spacing: -0.5px;
+        }
+
+        .nav-btn {
+            background: transparent;
+            border: none;
+            color: inherit;
+            cursor: pointer;
+            padding: 8px;
+            border-radius: 50%;
+            transition: all 0.2s;
+            opacity: 0.7;
+        }
+        .nav-btn:hover { opacity: 1; background: rgba(255,255,255,0.1); }
+
+        .weekdays {
+            display: grid;
+            grid-template-columns: repeat(7, 1fr);
+            margin-bottom: 12px;
+            text-align: center;
+            font-size: 12px;
+            font-weight: 600;
+            opacity: 0.5;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        .days-grid {
+            display: grid;
+            grid-template-columns: repeat(7, 1fr);
+            gap: 8px;
+        }
+
+        .day-cell {
+            aspect-ratio: 1;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 14px;
+            border-radius: 12px;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            position: relative;
+        }
+
+        .day-cell:not(.empty):hover {
+            background: rgba(255,255,255,0.08);
+            transform: translateY(-2px);
+        }
+
+        .day-cell.selected {
+            background: var(--work-accent);
+            color: #fff;
+            font-weight: 700;
+            box-shadow: 0 0 20px rgba(6, 182, 212, 0.4);
+        }
+
+        .day-cell.today::after {
+            content: '';
+            position: absolute;
+            bottom: 6px;
+            width: 4px;
+            height: 4px;
+            border-radius: 50%;
+            background: currentColor;
+        }
+
+        /* 右侧翻转卡片区域 */
+        .card-scene {
+            width: 100%;
+            height: 560px;
+            position: relative;
+            transform-style: preserve-3d;
+        }
+
+        .flip-card {
+            width: 100%;
+            height: 100%;
+            position: relative;
+            transform-style: preserve-3d;
+            transition: transform var(--transition-flip);
+        }
+
+        .flip-card.is-flipped {
+            transform: rotateY(180deg);
+        }
+
+        .card-face {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            backface-visibility: hidden;
+            border-radius: var(--radius);
+            padding: 32px;
+            display: flex;
+            flex-direction: column;
+            box-shadow: var(--shadow-lg);
+            overflow: hidden;
+        }
+
+        /* 工作版正面 */
+        .face-work {
+            background: var(--work-card);
+            backdrop-filter: blur(16px);
+            border: var(--glass-border);
+            color: var(--work-text);
+        }
+
+        /* 生活版背面 */
+        .face-life {
+            background: var(--life-card);
+            backdrop-filter: blur(16px);
+            border: 1px solid rgba(249, 115, 22, 0.2);
+            color: var(--life-text);
+            transform: rotateY(180deg);
+        }
+
+        .card-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            margin-bottom: 24px;
+        }
+
+        .date-display {
+            font-family: 'Outfit', sans-serif;
+        }
+        .date-display .day-num { font-size: 48px; font-weight: 700; line-height: 1; }
+        .date-display .day-name { font-size: 16px; opacity: 0.7; margin-top: 4px; font-weight: 600; }
+
+        .mode-tag {
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: 1.5px;
+            text-transform: uppercase;
+            padding: 6px 12px;
+            border-radius: 20px;
+            background: rgba(255,255,255,0.1);
+        }
+        .face-life .mode-tag { background: rgba(249, 115, 22, 0.15); color: var(--life-accent); }
+        .face-work .mode-tag { background: rgba(6, 182, 212, 0.15); color: var(--work-accent); }
+
+        /* 待办列表 */
+        .todo-list {
+            flex: 1;
+            overflow-y: auto;
+            padding-right: 8px;
+            margin-bottom: 16px;
+        }
+        .todo-list::-webkit-scrollbar { width: 4px; }
+        .todo-list::-webkit-scrollbar-thumb { background: rgba(128,128,128,0.3); border-radius: 4px; }
+
+        .todo-item {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 12px 0;
+            border-bottom: 1px solid rgba(128,128,128,0.1);
+            animation: slideIn 0.3s ease forwards;
+        }
+        @keyframes slideIn { from { opacity: 0; transform: translateX(-10px); } to { opacity: 1; transform: translateX(0); } }
+
+        .checkbox {
+            width: 20px; height: 20px;
+            border-radius: 6px;
+            border: 2px solid currentColor;
+            opacity: 0.4;
+            cursor: pointer;
+            display: flex; align-items: center; justify-content: center;
+            transition: all 0.2s;
+            flex-shrink: 0;
+        }
+        .todo-item.completed .checkbox { opacity: 1; background: currentColor; }
+        .todo-item.completed .checkbox::after { content: '✓'; color: var(--work-bg); font-size: 12px; font-weight: bold; }
+        .face-life .todo-item.completed .checkbox::after { color: var(--life-bg); }
+        
+        .todo-text { flex: 1; font-size: 15px; transition: opacity 0.2s; word-break: break-word;}
+        .todo-item.completed .todo-text { opacity: 0.4; text-decoration: line-through; }
+
+        .delete-btn {
+            opacity: 0; border: none; background: none; color: inherit; cursor: pointer; font-size: 18px; padding: 4px; transition: opacity 0.2s;
+        }
+        .todo-item:hover .delete-btn { opacity: 0.5; }
+        .delete-btn:hover { opacity: 1 !important; color: #ef4444; }
+
+        /* 输入区域 */
+        .input-area {
+            display: flex;
+            gap: 10px;
+            margin-top: auto;
+        }
+        .todo-input {
+            flex: 1;
+            background: rgba(255,255,255,0.05);
+            border: 1px solid rgba(255,255,255,0.1);
+            padding: 14px 18px;
+            border-radius: 14px;
+            color: inherit;
+            font-family: inherit;
+            font-size: 14px;
+            transition: all 0.2s;
+        }
+        .face-life .todo-input { background: rgba(0,0,0,0.03); border-color: rgba(0,0,0,0.08); }
+        .todo-input:focus { border-color: var(--work-accent); background: rgba(255,255,255,0.08); }
+        .face-life .todo-input:focus { border-color: var(--life-accent); background: rgba(255,255,255,0.5); }
+
+        .add-btn {
+            width: 48px; height: 48px;
+            border-radius: 14px;
+            border: none;
+            background: var(--work-accent);
+            color: #fff;
+            font-size: 24px;
+            cursor: pointer;
+            transition: transform 0.2s, filter 0.2s;
+            display: flex; align-items: center; justify-content: center;
+        }
+        .face-life .add-btn { background: var(--life-accent); }
+        .add-btn:hover { transform: scale(1.05); filter: brightness(1.1); }
+        .add-btn:active { transform: scale(0.95); }
+
+        /* 翻转按钮 (悬浮在卡片中间右侧) */
+        .flip-trigger {
+            position: absolute;
+            right: -24px;
+            top: 50%;
+            transform: translateY(-50%);
+            width: 48px; height: 48px;
+            border-radius: 50%;
+            background: rgba(255,255,255,0.15);
+            backdrop-filter: blur(8px);
+            border: 1px solid rgba(255,255,255,0.2);
+            color: #fff;
+            cursor: pointer;
+            z-index: 10;
+            display: flex; align-items: center; justify-content: center;
+            font-size: 20px;
+            transition: all 0.3s;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.2);
+        }
+        .flip-trigger:hover { background: rgba(255,255,255,0.25); transform: translateY(-50%) scale(1.1); }
+        .flip-trigger svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+        /* 响应式 */
+        @media (max-width: 900px) {
+            .app-container { grid-template-columns: 1fr; gap: 24px; padding: 20px; }
+            .card-scene { height: 500px; }
+            .flip-trigger { right: 20px; top: -24px; transform: none; }
+            .flip-trigger:hover { transform: scale(1.1); }
+        }
+
+        /* 主题切换类 (添加到 body) */
+        body.life-mode {
+            background: var(--life-bg);
+            color: var(--life-text);
+        }
+        body.life-mode .calendar-panel {
+            background: var(--life-card);
+            border-color: rgba(249, 115, 22, 0.15);
+        }
+        body.life-mode .day-cell.selected {
+            background: var(--life-accent);
+            box-shadow: 0 0 20px rgba(249, 115, 22, 0.3);
+        }
+        body.life-mode .nav-btn:hover { background: rgba(0,0,0,0.05); }
+        body.life-mode .bg-mesh {
+            background-image: 
+                radial-gradient(at 0% 0%, rgba(249, 115, 22, 0.12) 0px, transparent 50%),
+                radial-gradient(at 100% 100%, rgba(6, 182, 212, 0.08) 0px, transparent 50%);
+        }
+    </style>
+</head>
+<body>
+    <div class="bg-mesh"></div>
+
+    <div class="app-container">
+        <!-- 左侧日历 -->
+        <div class="calendar-panel">
+            <div class="calendar-header">
+                <button class="nav-btn" id="prevMonth">‹</button>
+                <div class="month-year" id="monthYear"></div>
+                <button class="nav-btn" id="nextMonth">›</button>
+            </div>
+            <div class="weekdays">
+                <div>日</div><div>一</div><div>二</div><div>三</div><div>四</div><div>五</div><div>六</div>
+            </div>
+            <div class="days-grid" id="daysGrid"></div>
+        </div>
+
+        <!-- 右侧翻转卡片 -->
+        <div class="card-scene">
+            <button class="flip-trigger" id="flipBtn" title="切换工作/生活模式">
+                <svg viewBox="0 0 24 24"><path d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+            </button>
+            
+            <div class="flip-card" id="flipCard">
+                <!-- 工作版 (正面) -->
+                <div class="card-face face-work">
+                    <div class="card-header">
+                        <div class="date-display">
+                            <div class="day-num" id="workDayNum">--</div>
+                            <div class="day-name" id="workDayName">选择日期</div>
+                        </div>
+                        <div class="mode-tag">WORK</div>
+                    </div>
+                    <div class="todo-list" id="workTodoList"></div>
+                    <div class="input-area">
+                        <input type="text" class="todo-input" id="workInput" placeholder="添加工作任务..." maxlength="100">
+                        <button class="add-btn" data-mode="work">+</button>
+                    </div>
+                </div>
+
+                <!-- 生活版 (背面) -->
+                <div class="card-face face-life">
+                    <div class="card-header">
+                        <div class="date-display">
+                            <div class="day-num" id="lifeDayNum">--</div>
+                            <div class="day-name" id="lifeDayName">选择日期</div>
+                        </div>
+                        <div class="mode-tag">LIFE</div>
+                    </div>
+                    <div class="todo-list" id="lifeTodoList"></div>
+                    <div class="input-area">
+                        <input type="text" class="todo-input" id="lifeInput" placeholder="记录生活琐事..." maxlength="100">
+                        <button class="add-btn" data-mode="life">+</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // === 核心状态管理 ===
+        const STATE = {
+            currentDate: new Date(),
+            selectedDate: new Date(),
+            isLifeMode: false,
+            todos: JSON.parse(localStorage.getItem('flipdo_todos') || '{}')
+        };
+
+        const WEEKDAYS = ['周日','周一','周二','周三','周四','周五','周六'];
+        const STORAGE_KEY = 'flipdo_todos';
+
+        // === DOM 引用 ===
+        const $ = (sel) => document.querySelector(sel);
+        const els = {
+            monthYear: $('#monthYear'),
+            daysGrid: $('#daysGrid'),
+            prevMonth: $('#prevMonth'),
+            nextMonth: $('#nextMonth'),
+            flipCard: $('#flipCard'),
+            flipBtn: $('#flipBtn'),
+            workDayNum: $('#workDayNum'),
+            workDayName: $('#workDayName'),
+            lifeDayNum: $('#lifeDayNum'),
+            lifeDayName: $('#lifeDayName'),
+            workTodoList: $('#workTodoList'),
+            lifeTodoList: $('#lifeTodoList'),
+            workInput: $('#workInput'),
+            lifeInput: $('#lifeInput'),
+        };
+
+        // === 工具函数 ===
+        function dateKey(date) {
+            const y = date.getFullYear();
+            const m = String(date.getMonth() + 1).padStart(2, '0');
+            const d = String(date.getDate()).padStart(2, '0');
+            return `${y}-${m}-${d}`;
+        }
+
+        function saveTodos() {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(STATE.todos));
+        }
+
+        function getTodos(mode) {
+            const key = dateKey(STATE.selectedDate);
+            if (!STATE.todos[key]) STATE.todos[key] = { work: [], life: [] };
+            return STATE.todos[key][mode];
+        }
+
+        // === 日历渲染 ===
+        function renderCalendar() {
+            const year = STATE.currentDate.getFullYear();
+            const month = STATE.currentDate.getMonth();
+            
+            els.monthYear.textContent = `${year}年${month + 1}月`;
+            els.daysGrid.innerHTML = '';
+
+            const firstDay = new Date(year, month, 1).getDay();
+            const daysInMonth = new Date(year, month + 1, 0).getDate();
+            const todayKey = dateKey(new Date());
+
+            // 填充空白格
+            for (let i = 0; i < firstDay; i++) {
+                const empty = document.createElement('div');
+                empty.className = 'day-cell empty';
+                els.daysGrid.appendChild(empty);
+            }
+
+            // 填充日期
+            for (let d = 1; d <= daysInMonth; d++) {
+                const cell = document.createElement('div');
+                cell.className = 'day-cell';
+                cell.textContent = d;
+                
+                const cellDate = new Date(year, month, d);
+                const key = dateKey(cellDate);
+                
+                if (key === todayKey) cell.classList.add('today');
+                if (key === dateKey(STATE.selectedDate)) cell.classList.add('selected');
+
+                cell.addEventListener('click', () => selectDate(cellDate));
+                els.daysGrid.appendChild(cell);
+            }
+        }
+
+        function selectDate(date) {
+            STATE.selectedDate = date;
+            renderCalendar();
+            updateCardDisplay();
+            renderTodos('work');
+            renderTodos('life');
+        }
+
+        // === 卡片显示更新 ===
+        function updateCardDisplay() {
+            const d = STATE.selectedDate.getDate();
+            const name = WEEKDAYS[STATE.selectedDate.getDay()];
+            const m = STATE.selectedDate.getMonth() + 1;
+            
+            els.workDayNum.textContent = String(d).padStart(2, '0');
+            els.workDayName.textContent = `${m}月 · ${name}`;
+            els.lifeDayNum.textContent = String(d).padStart(2, '0');
+            els.lifeDayName.textContent = `${m}月 · ${name}`;
+        }
+
+        // === 待办事项渲染与操作 ===
+        function renderTodos(mode) {
+            const listEl = mode === 'work' ? els.workTodoList : els.lifeTodoList;
+            const todos = getTodos(mode);
+            
+            listEl.innerHTML = '';
+            if (todos.length === 0) {
+                listEl.innerHTML = `<div style="text-align:center;opacity:0.35;padding:48px 0;font-size:14px;line-height:1.8;">${mode === 'work' ? '🎯 今日尚无任务<br><span style="font-size:12px;opacity:0.7">在下方输入框添加你的工作计划</span>' : '☀️ 今天还没有生活记录<br><span style="font-size:12px;opacity:0.7">记下那些值得回味的小事吧</span>'}</div>`;
+                return;
+            }
+
+            todos.forEach((todo, idx) => {
+                const item = document.createElement('div');
+                item.className = `todo-item ${todo.done ? 'completed' : ''}`;
+                item.style.animationDelay = `${idx * 0.03}s`;
+                item.innerHTML = `
+                    <div class="checkbox" data-idx="${idx}"></div>
+                    <span class="todo-text">${escapeHtml(todo.text)}</span>
+                    <button class="delete-btn" data-idx="${idx}">×</button>
+                `;
+                
+                item.querySelector('.checkbox').addEventListener('click', () => toggleTodo(mode, idx));
+                item.querySelector('.delete-btn').addEventListener('click', () => deleteTodo(mode, idx));
+                
+                listEl.appendChild(item);
+            });
+        }
+
+        function addTodo(mode) {
+            const input = mode === 'work' ? els.workInput : els.lifeInput;
+            const text = input.value.trim();
+            if (!text) return;
+
+            const todos = getTodos(mode);
+            todos.push({ text, done: false });
+            saveTodos();
+            renderTodos(mode);
+            input.value = '';
+        }
+
+        function toggleTodo(mode, idx) {
+            const todos = getTodos(mode);
+            todos[idx].done = !todos[idx].done;
+            saveTodos();
+            renderTodos(mode);
+        }
+
+        function deleteTodo(mode, idx) {
+            const todos = getTodos(mode);
+            todos.splice(idx, 1);
+            saveTodos();
+            renderTodos(mode);
+        }
+
+        function escapeHtml(str) {
+            const div = document.createElement('div');
+            div.textContent = str;
+            return div.innerHTML;
+        }
+
+        // === 翻转逻辑 ===
+        function toggleFlip() {
+            STATE.isLifeMode = !STATE.isLifeMode;
+            els.flipCard.classList.toggle('is-flipped', STATE.isLifeMode);
+            document.body.classList.toggle('life-mode', STATE.isLifeMode);
+        }
+
+        // === 事件绑定 ===
+        els.prevMonth.addEventListener('click', () => {
+            STATE.currentDate.setMonth(STATE.currentDate.getMonth() - 1);
+            renderCalendar();
+        });
+        els.nextMonth.addEventListener('click', () => {
+            STATE.currentDate.setMonth(STATE.currentDate.getMonth() + 1);
+            renderCalendar();
+        });
+        els.flipBtn.addEventListener('click', toggleFlip);
+
+        // 输入框回车 & 按钮点击
+        ['work', 'life'].forEach(mode => {
+            const input = mode === 'work' ? els.workInput : els.lifeInput;
+            input.addEventListener('keydown', (e) => { if (e.key === 'Enter') addTodo(mode); });
+        });
+        document.querySelectorAll('.add-btn').forEach(btn => {
+            btn.addEventListener('click', () => addTodo(btn.dataset.mode));
+        });
+
+        // === 初始化 ===
+        selectDate(new Date());
+    </script>
+</body>
+</html>
