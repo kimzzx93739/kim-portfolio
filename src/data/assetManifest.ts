@@ -102,7 +102,8 @@ export const assetManifest: Record<string, string[]> = {
     "/assets/projects/research/02.png"
   ],
   "/assets/projects/semimodule": [
-    "/assets/projects/semimodule/01.jpg"
+    "/assets/projects/semimodule/01.jpg",
+    "/assets/projects/semimodule/02.jpg"
   ],
   "/assets/projects/stm32": [
     "/assets/projects/stm32/01.jpg",
